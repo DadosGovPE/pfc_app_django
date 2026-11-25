@@ -4,7 +4,7 @@ from django.contrib.auth.admin import UserAdmin
 from .models import *
 from django import forms
 from django.contrib import messages
-from django.contrib.admin.widgets import RelatedFieldWidgetWrapper
+from django.contrib.admin.widgets import AutocompleteSelect, RelatedFieldWidgetWrapper
 
 
 # Curso, User, Inscricao, StatusCurso, StatusInscricao, \
@@ -297,6 +297,38 @@ class CursoAdmin(admin.ModelAdmin):
         model = Curso
 
 
+class PreloadedAutocompleteSelect(AutocompleteSelect):
+    """Render the current choice from a related object already loaded by the list."""
+
+    initial_object = None
+
+    def optgroups(self, name, value, attrs=None):
+        obj = self.initial_object
+        if obj is None or str(obj.pk) not in value:
+            return super().optgroups(name, value, attrs)
+
+        options = []
+        if not self.is_required:
+            options.append(self.create_option(name, "", "", False, 0))
+        label = self.choices.field.label_from_instance(obj)
+        options.append(self.create_option(name, obj.pk, label, True, len(options)))
+        return [(None, options, 0)]
+
+
+class UserLotacaoChangelistForm(forms.ModelForm):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.is_bound:
+            return
+
+        for field_name, field in self.fields.items():
+            widget = field.widget
+            if isinstance(widget, RelatedFieldWidgetWrapper):
+                widget = widget.widget
+            if isinstance(widget, PreloadedAutocompleteSelect):
+                widget.initial_object = getattr(self.instance, field_name)
+
+
 class CustomUserAdmin(UserAdmin):
     # add_form = UserCreationForm
     # form = UsuarioForm
@@ -311,6 +343,7 @@ class CustomUserAdmin(UserAdmin):
         "lotacao_especifica_fk",
         "is_externo",
     )
+    list_editable = ("lotacao_fk", "lotacao_especifica_fk")
     fieldsets = (
         (
             "Geral",
@@ -398,11 +431,25 @@ class CustomUserAdmin(UserAdmin):
     )
     search_fields = ["nome", "username", "email", "cpf"]
 
+    def get_changelist_form(self, request, **kwargs):
+        kwargs.setdefault("form", UserLotacaoChangelistForm)
+        kwargs.setdefault("fields", self.list_editable)
+        kwargs.setdefault(
+            "widgets",
+            {
+                field_name: PreloadedAutocompleteSelect(
+                    self.model._meta.get_field(field_name), self.admin_site
+                )
+                for field_name in self.list_editable
+            },
+        )
+        return super().get_changelist_form(request, **kwargs)
+
     def get_queryset(self, request):
         return (
             super()
             .get_queryset(request)
-            .select_related("lotacao_fk", "lotacao_especifica_fk")
+            .select_related("lotacao_fk", "lotacao_especifica_fk__lotacao")
             .defer("avatar_base64")
         )
 
