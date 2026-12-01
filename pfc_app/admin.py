@@ -605,10 +605,20 @@ class InscricaoAdmin(admin.ModelAdmin):
         )
 
 
+class CursoPorDataFilter(admin.RelatedFieldListFilter):
+    def field_choices(self, field, request, model_admin):
+        cursos = (
+            Curso.objects.select_related("turma")
+            .only("data_inicio", "nome_curso", "turma__nome", "turma__codigo")
+            .order_by("-data_inicio", "-pk")
+        )
+        return [(curso.pk, f"{curso.data_inicio.year} - {curso.nome_formatado}") for curso in cursos]
+
+
 class AvaliacaoAdmin(admin.ModelAdmin):
     # form = AvaliacaoForm
     list_display = ("curso", "participante", "subtema", "nota")
-    list_filter = ("subtema", "nota")
+    list_filter = (("curso", CursoPorDataFilter), "subtema", "nota")
     list_per_page = 50
     show_full_result_count = False
     autocomplete_fields = ("curso", "participante")
