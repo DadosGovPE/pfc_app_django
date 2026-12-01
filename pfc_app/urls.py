@@ -82,6 +82,7 @@ urlpatterns = [
         name="generate_reconhecimento",
     ),
     path("gerar_ata/<int:curso_id>/", views.gerar_ata, name="gerar_ata"),
+    path("atas/", views.configurar_ata, name="configurar_ata"),
     path(
         "gerar_relatorio/<int:curso_id>/", views.gerar_relatorio, name="gerar_relatorio"
     ),

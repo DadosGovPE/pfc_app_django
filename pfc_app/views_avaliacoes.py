@@ -4,8 +4,7 @@ import logging
 from functools import wraps
 
 from django.conf import settings
-from django.contrib.auth.decorators import login_required
-from django.core.exceptions import PermissionDenied, RequestDataTooBig, ValidationError
+from django.core.exceptions import RequestDataTooBig, ValidationError
 from django.db import DatabaseError
 from django.http import JsonResponse
 from django.shortcuts import render
@@ -14,22 +13,13 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
+from .decorators import somente_admin
 from .models import PainelAvaliacoes
 from .sentimento.services import (
     DadosInvalidos, FonteAlterada, dados_painel_com_filtros, fonte_avaliacoes, publicar_resultados,
 )
 
 logger = logging.getLogger(__name__)
-
-
-def somente_admin(view):
-    @wraps(view)
-    @login_required
-    def protegida(request, *args, **kwargs):
-        if not request.user.is_active or request.user.role != "ADMIN":
-            raise PermissionDenied
-        return view(request, *args, **kwargs)
-    return protegida
 
 
 def autenticacao_sincronizacao(view):

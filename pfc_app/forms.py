@@ -2,6 +2,7 @@ from django import forms
 from django.db.models import Q
 from .models import (
     Avaliacao,
+    Curso,
     Subtema,
     User,
     PriorizacaoResposta,
@@ -17,6 +18,54 @@ CHOICES = [
     ("5", "5"),
     ("0", "N/A"),
 ]
+
+
+class CursoAtaChoiceField(forms.ModelChoiceField):
+    def label_from_instance(self, curso):
+        return f"{curso.data_inicio.year} - {curso.nome_formatado}"
+
+
+class GerarAtaForm(forms.Form):
+    SEM_NOMES = "sem_nomes"
+    COM_NOMES = "com_nomes"
+    APROVADAS = "aprovadas"
+    TODAS = "todas"
+
+    curso = CursoAtaChoiceField(
+        label="Curso",
+        queryset=Curso.objects.select_related("turma").order_by("-data_inicio", "-pk"),
+        empty_label="Selecione o curso",
+    )
+    modo = forms.ChoiceField(
+        label="Preenchimento da ata",
+        choices=[(SEM_NOMES, "Sem nomes"), (COM_NOMES, "Com nomes dos inscritos")],
+        initial=SEM_NOMES,
+        widget=forms.RadioSelect,
+    )
+    inscricoes = forms.ChoiceField(
+        label="Quais inscrições incluir?",
+        choices=[
+            (APROVADAS, "Somente inscrições aprovadas"),
+            (TODAS, "Todas as inscrições"),
+        ],
+        initial=APROVADAS,
+        required=False,
+    )
+    paginas = forms.IntegerField(
+        label="Quantidade de páginas",
+        min_value=1,
+        max_value=100,
+        initial=1,
+        required=False,
+    )
+
+    def clean(self):
+        dados = super().clean()
+        campos_por_modo = {self.SEM_NOMES: "paginas", self.COM_NOMES: "inscricoes"}
+        campo = campos_por_modo.get(dados.get("modo"))
+        if campo and campo in dados and not dados[campo]:
+            self.add_error(campo, self.fields[campo].error_messages["required"])
+        return dados
 
 
 class TrilhaAtivaForm(forms.ModelForm):

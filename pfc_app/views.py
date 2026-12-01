@@ -1,6 +1,7 @@
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST, require_http_methods, require_GET
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib import messages, auth
@@ -63,9 +64,11 @@ from .models import (
 from .forms import (
     AvaliacaoForm,
     DateFilterForm,
+    GerarAtaForm,
     UserUpdateForm,
     PriorizacaoRespostaForm,
 )
+from .decorators import somente_admin
 from .carga_horaria import inscricoes_ch_unicas, total_ch_pfc
 from django.db.models import (
     Count,
@@ -2410,7 +2413,7 @@ def assinatura_ata(curso):
     )
     # Elementos para a primeira assinatura
     coordinator_elements = [
-        [Paragraph(curso.coordenador.nome, signature_style)],
+        [Paragraph(curso.coordenador.nome if curso.coordenador else "", signature_style)],
         [Spacer(1, 15)],
         [create_signature_line()],
         [Paragraph("Assinatura da Coordenação", signature_style)],
@@ -2475,42 +2478,38 @@ def assinatura_ata(curso):
 @login_required
 def gerar_ata(request, curso_id):
     """Gera a ata de frequência do curso em formato PDF."""
-    response = HttpResponse(content_type="application/pdf")
-    response["Content-Disposition"] = 'attachment; filename="Ata.pdf"'
-    curso = Curso.objects.get(pk=curso_id)
-    doc = SimpleDocTemplate(response, pagesize=A4)
+    curso = get_object_or_404(Curso, pk=curso_id)
+    return pdf_ata(curso, nomes=nomes_discentes_ata(curso))
 
-    styles = getSampleStyleSheet()
-    header_style = styles["Heading1"]  # Pode ajustar o estilo conforme necessário
-    header_style.alignment = 1  # 1 para centralizar
-    info_style = styles["Normal"]  # Usando o estilo Normal como base
-    info_style.fontSize = 10
 
-    header = Paragraph("FREQUÊNCIA", header_style)
-    # Assume que a largura da página seja dividida igualmente pelas colunas
-    column_widths = [30, 270, 240]  # A largura total é 595, ajuste conforme necessário
-    # lista_inscritos = curso.inscricoes.filter(
-    #     condicao_na_acao='DISCENTE',
-    #     status__nome='APROVADA'
-    # ).order_by('participante__nome')
+@never_cache
+@somente_admin
+@require_http_methods(["GET", "POST"])
+def configurar_ata(request):
+    form = GerarAtaForm(request.POST if request.method == "POST" else None)
+    if form.is_valid():
+        dados = form.cleaned_data
+        curso = dados["curso"]
+        if dados["modo"] == GerarAtaForm.SEM_NOMES:
+            return pdf_ata(curso, paginas=dados["paginas"])
+        nomes = nomes_discentes_ata(
+            curso, somente_aprovadas=dados["inscricoes"] == GerarAtaForm.APROVADAS
+        )
+        return pdf_ata(curso, nomes=nomes)
+    return render(request, "pfc_app/configurar_ata.html", {"form": form})
 
-    lista_inscritos = curso.participantes.filter(
-        inscricao__condicao_na_acao="DISCENTE", inscricao__status__nome="APROVADA"
-    ).order_by("nome")
-    # Cabeçalho da tabela
+
+def nomes_discentes_ata(curso, somente_aprovadas=True):
+    inscricoes = Inscricao.objects.filter(curso=curso, condicao_na_acao="DISCENTE")
+    if somente_aprovadas:
+        inscricoes = inscricoes.filter(status__nome="APROVADA")
+    return inscricoes.order_by("participante__nome").values_list("participante__nome", flat=True)
+
+
+def tabela_ata(nomes, inicio=1):
     data = [["ORD", "NOME", "ASSINATURA"]]
-    ordem = 0
-
-    # Adicionando algumas linhas de exemplo. Você pode ajustar isso conforme necessário
-    # Por exemplo, você pode querer calcular o número de linhas que cabem em uma página
-    for i, participante in enumerate(lista_inscritos, start=1):
-        data.append([str(i), participante.nome, ""])
-        ordem = i
-
-    # for j in range(1, 6):
-    #     data.append([str(ordem + j), '', ''])  # Adiciona 5 linhas em branco.
-
-    table = Table(data, colWidths=column_widths)
+    data.extend([str(ordem), nome, ""] for ordem, nome in enumerate(nomes, start=inicio))
+    table = Table(data, colWidths=[30, 270, 240], repeatRows=1)
 
     # Estilizando a tabela
     table.setStyle(
@@ -2528,15 +2527,51 @@ def gerar_ata(request, curso_id):
             ]
         )
     )
-    table.repeatRows = 1
+    return table
 
-    espaco_altura = 20
-    spacer = Spacer(1, espaco_altura)
 
-    assinatura = assinatura_ata(curso)
+LINHAS_POR_PAGINA_ATA = 20
 
-    elements = [header, spacer, table]  # Adicione o header antes da tabela
-    elements += assinatura
+
+def tabela_ata_em_branco(doc, inicio, outros_elementos):
+    # O frame do ReportLab reserva seis pontos de cada lado.
+    largura = doc.width - 12
+    altura = doc.height - 12
+    for elemento in outros_elementos:
+        altura -= elemento.wrap(largura, altura)[1]
+        altura -= elemento.getSpaceBefore() + elemento.getSpaceAfter()
+
+    for linhas in range(LINHAS_POR_PAGINA_ATA, 0, -1):
+        tabela = tabela_ata([""] * linhas, inicio)
+        if tabela.wrap(largura, altura)[1] <= altura:
+            break
+    return tabela
+
+
+def pdf_ata(curso, *, nomes=(), paginas=None):
+    response = HttpResponse(content_type="application/pdf")
+    response["Content-Disposition"] = 'attachment; filename="Ata.pdf"'
+    doc = SimpleDocTemplate(response, pagesize=A4)
+
+    header_style = getSampleStyleSheet()["Heading1"]
+    header_style.alignment = 1
+    cabecalho = [Paragraph("FREQUÊNCIA", header_style), Spacer(1, 20)]
+    assinaturas = assinatura_ata(curso)
+    elements = cabecalho.copy()
+
+    if paginas is None:
+        elements.append(tabela_ata(nomes))
+    else:
+        for pagina in range(paginas):
+            outros_elementos = [] if pagina else cabecalho.copy()
+            if pagina:
+                elements.append(PageBreak())
+            if pagina == paginas - 1:
+                outros_elementos.extend(assinaturas)
+            inicio = 1 + pagina * LINHAS_POR_PAGINA_ATA
+            elements.append(tabela_ata_em_branco(doc, inicio, outros_elementos))
+
+    elements += assinaturas
     doc.build(
         elements,
         onFirstPage=lambda canvas, doc: draw_logos_infos(curso, canvas, doc),

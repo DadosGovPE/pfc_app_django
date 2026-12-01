@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% load bootstrap5 static %}
+
+{% block content %}
+<main class="row justify-content-center mt-4 mt-md-5">
+  <div class="col-12 col-lg-8">
+    <h1 class="h2 mb-4">Gerar ata de frequência</h1>
+
+    <form method="post" action="{% url 'configurar_ata' %}" id="form-ata" class="border rounded-3 p-3 p-md-4">
+      {% csrf_token %}
+      {% bootstrap_form_errors form type="non_fields" %}
+      {% bootstrap_field form.curso %}
+
+      <fieldset class="mt-4">
+        <legend class="fs-6 mb-2">{{ form.modo.label }}</legend>
+        {% bootstrap_field form.modo show_label="skip" %}
+      </fieldset>
+
+      <noscript>
+        <p class="small">Para uma ata sem nomes, informe a quantidade de páginas. Para uma ata com nomes, selecione as inscrições a incluir.</p>
+      </noscript>
+      <div data-ata-modo="sem_nomes">
+        <div class="col-12 col-sm-6 col-lg-5">
+          {% bootstrap_field form.paginas %}
+        </div>
+      </div>
+      <div data-ata-modo="com_nomes">
+        {% bootstrap_field form.inscricoes %}
+      </div>
+
+      <button type="submit" class="btn btn-primary mt-2">Baixar ata</button>
+    </form>
+  </div>
+</main>
+<script src="{% static 'pfc_app/js/configurar_ata.js' %}" defer></script>
+{% endblock %}
