@@ -2530,9 +2530,6 @@ def tabela_ata(nomes, inicio=1):
     return table
 
 
-LINHAS_POR_PAGINA_ATA = 20
-
-
 def tabela_ata_em_branco(doc, inicio, outros_elementos):
     # O frame do ReportLab reserva seis pontos de cada lado.
     largura = doc.width - 12
@@ -2541,11 +2538,10 @@ def tabela_ata_em_branco(doc, inicio, outros_elementos):
         altura -= elemento.wrap(largura, altura)[1]
         altura -= elemento.getSpaceBefore() + elemento.getSpaceAfter()
 
-    for linhas in range(LINHAS_POR_PAGINA_ATA, 0, -1):
-        tabela = tabela_ata([""] * linhas, inicio)
-        if tabela.wrap(largura, altura)[1] <= altura:
-            break
-    return tabela
+    altura_cabecalho = tabela_ata(()).wrap(largura, altura)[1]
+    altura_linha = tabela_ata(("",)).wrap(largura, altura)[1] - altura_cabecalho
+    linhas = max(0, int((altura - altura_cabecalho) // altura_linha))
+    return tabela_ata([""] * linhas, inicio), linhas
 
 
 def pdf_ata(curso, *, nomes=(), paginas=None):
@@ -2562,14 +2558,16 @@ def pdf_ata(curso, *, nomes=(), paginas=None):
     if paginas is None:
         elements.append(tabela_ata(nomes))
     else:
+        inicio = 1
         for pagina in range(paginas):
             outros_elementos = [] if pagina else cabecalho.copy()
             if pagina:
                 elements.append(PageBreak())
             if pagina == paginas - 1:
                 outros_elementos.extend(assinaturas)
-            inicio = 1 + pagina * LINHAS_POR_PAGINA_ATA
-            elements.append(tabela_ata_em_branco(doc, inicio, outros_elementos))
+            tabela, linhas = tabela_ata_em_branco(doc, inicio, outros_elementos)
+            elements.append(tabela)
+            inicio += linhas
 
     elements += assinaturas
     doc.build(

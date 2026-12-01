@@ -76,18 +76,29 @@ class GerarAtaTests(TestCase):
         self.assertLess(pagina.index("2026 - Curso Recente"), pagina.index("2025 - Curso Anterior"))
 
     def test_ata_em_branco_tem_a_quantidade_exata_de_paginas(self):
-        for paginas in (1, 3):
+        for paginas in (1, 2, 3):
             with self.subTest(paginas=paginas), self.gerar_pdf({
                 "curso": self.curso.pk, "modo": "sem_nomes", "paginas": paginas,
             }) as pdf:
                 self.assertEqual(len(pdf), paginas)
                 self.assertIn("Curso: Curso Recente", pdf[0].get_text())
+                inicio = 1
                 for pagina in pdf:
                     texto = pagina.get_text()
                     self.assertIn("ASSINATURA", texto)
                     self.assertNotIn(self.aprovado.nome, texto)
                     self.assertNotIn(self.pendente.nome, texto)
-                self.assertIn("Assinatura da Coordenação", pdf[-1].get_text())
+                    linhas = [int(linha) for linha in texto.splitlines() if linha.isdecimal()]
+                    capacidade = 34 if pagina.number == 0 else 36
+                    ultima = pagina.number == paginas - 1
+                    self.assertEqual("Assinatura da Coordenação" in texto, ultima)
+                    if ultima:
+                        self.assertGreater(len(linhas), 0)
+                        self.assertLess(len(linhas), capacidade)
+                    else:
+                        self.assertEqual(len(linhas), capacidade)
+                    self.assertEqual(linhas, list(range(inicio, inicio + len(linhas))))
+                    inicio += len(linhas)
 
     def test_ata_com_nomes_filtra_discentes_pelo_status_no_curso(self):
         for filtro in ("aprovadas", "todas"):
