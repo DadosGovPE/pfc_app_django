@@ -1,21 +1,47 @@
 {% extends 'base.html' %}
-{% load filtros %}
+{% load filtros static %}
 
 {% block content %}
+{% if usuarios %}
+    <link rel="stylesheet" href="{% static 'admin/css/vendor/select2/select2.min.css' %}">
+    <style>
+        .filtro-usuario .select2-container .select2-selection--single {
+            display: flex;
+            align-items: center;
+            height: calc(3.5rem + 2px);
+            border: 1px solid #ced4da;
+            border-radius: .25rem;
+            padding: 0 2rem 0 .75rem;
+        }
+
+        .filtro-usuario .select2-container .select2-selection--single .select2-selection__rendered {
+            padding: 0;
+        }
+
+        .filtro-usuario .select2-container .select2-selection--single .select2-selection__arrow {
+            height: 100%;
+        }
+
+        .filtro-usuario .select2-container--focus .select2-selection {
+            outline: 2px solid #0d6efd;
+            outline-offset: 2px;
+        }
+    </style>
+{% endif %}
 {% include 'parciais/_messages.html' %}
     <div class="d-flex p-2 justify-content-center mb-4"><h1>MINHA CARGA HORÁRIA</h1></div>
-    <form method="GET" action="" class="row g-3">
+    <form method="GET" action="" class="row g-3{% if usuarios %} align-items-end{% endif %}">
         {% csrf_token %}
         {% if usuarios %}
-            <div class="col-md-4 form-floating mb-3">
+            <div class="col-md-4 mb-3 filtro-usuario">
+                <label class="form-label" id="usuario-label" for="id_usuario_id">Usuário</label>
                 <select class="form-select" name="usuario_id" id="id_usuario_id">
                     {% for u in usuarios %}
                         <option value="{{ u.id }}" {% if u.id == usuario_alvo.id %}selected{% endif %}>
-                            {{ u.get_full_name|default:u.username }}
+                            {{ u.nome|default:u.get_full_name|default:"Nome não informado" }}
                         </option>
                     {% endfor %}
                 </select>
-                <label for="id_usuario_id">Usuário</label>
             </div>
         {% endif %}
 
@@ -183,6 +209,29 @@
         </div>
     </div>
 </div>
+
+{% if usuarios %}
+    <script src="{% static 'admin/js/vendor/jquery/jquery.min.js' %}"></script>
+    <script src="{% static 'admin/js/vendor/select2/select2.full.min.js' %}"></script>
+    <script src="{% static 'admin/js/vendor/select2/i18n/pt-BR.js' %}"></script>
+    <script>
+        const seletorUsuario = $("#id_usuario_id").select2({
+            language: "pt-BR",
+            width: "100%",
+            minimumResultsForSearch: 0,
+        });
+        seletorUsuario.next(".select2-container").find('[role="combobox"]')
+            .attr("aria-labelledby", "usuario-label select2-id_usuario_id-container");
+        seletorUsuario.on("select2:open", function () {
+            const busca = document.querySelector(".select2-container--open .select2-search__field");
+            if (busca) {
+                busca.setAttribute("aria-label", "Buscar por nome");
+                busca.placeholder = "Buscar por nome";
+                busca.focus();
+            }
+        });
+    </script>
+{% endif %}
 
 <script>
     document.addEventListener("DOMContentLoaded", function () {
